@@ -11,9 +11,10 @@ này: PvP luôn chờ người, PvC chỉ chờ người khi tới lượt phe s
 để rả nhàn sinh dữ liệu ván đấu (xem ``scripts.log.Log``) mà không cần người
 bấm "Ván mới" thủ công sau mỗi ván.
 
-Với PvC/CvC, mỗi nước của máy nay do engine tìm kiếm sâu tính trong tối đa
-``SEARCH_TIME_S`` giây (mặc định 1.0), nên cửa sổ có thể tạm dừng ngắn trong
-lúc máy "suy nghĩ" (chỉnh biến môi trường này để nhanh/chậm hơn).
+Với PvC/CvC, mỗi nước của máy do engine tìm kiếm sâu tính trong tối đa
+``SEARCH_TIME_S`` giây (mặc định 1.0) ở luồng nền (``update_autoplay``), nên
+nước vừa đi của người được vẽ ngay và cửa sổ vẫn nhận sự kiện trong lúc máy
+"suy nghĩ".
 """
 
 import asyncio
@@ -39,7 +40,7 @@ def is_human_turn(game_manager: GameManager) -> bool:
     phe hiện tại là phe SÁNG, vì ``GameManager`` quy ước phe sáng luôn là
     người chơi và phe tối luôn là máy (``reset_game``/``__init__`` đặt
     ``current_side = PlayerSide.LIGHT`` cho lượt đầu). CvC không bao giờ trả
-    True vì cả hai phe đều do máy tự chơi (``run_game`` gọi ``autoplay`` thẳng).
+    True vì cả hai phe đều do máy tự chơi (``run_game`` gọi ``update_autoplay``).
     """
 
     return GameMode.is_pvp(game_manager.game_mode) or (
@@ -66,7 +67,7 @@ def handle_events(game_manager: GameManager) -> bool:
         if GameState.is_running(game_manager.game_state):
             # Ván đang chạy: chỉ định tuyến click bàn cờ khi đúng lượt người
             # chơi; click trong lượt máy (PvC phe tối, hoặc CvC) bị bỏ qua vì
-            # autoplay() điều khiển bàn cờ, không phải người dùng.
+            # update_autoplay() điều khiển bàn cờ, không phải người dùng.
             if not is_human_turn(game_manager):
                 continue
             # Click đầu tiên: chưa chọn quân -> thử chọn. Click thứ hai: đã có
@@ -114,8 +115,9 @@ async def run_game(
                 ):
                     # Lượt của máy: CvC luôn tự chơi cả hai phe; PvC chỉ tự
                     # chơi khi tới lượt phe tối (phe sáng dành cho người, xem
-                    # is_human_turn ở trên).
-                    game_manager.autoplay()
+                    # is_human_turn ở trên). Không chặn: frame đầu chỉ khởi
+                    # chạy luồng tính nước, các frame sau áp dụng khi xong.
+                    game_manager.update_autoplay()
                 else:
                     # Lượt người: không có sự kiện click nào bắt buộc phải xảy
                     # ra mỗi frame, nhưng vẫn cần theo dõi quân đang bị trỏ

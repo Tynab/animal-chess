@@ -1,10 +1,16 @@
 """Mã hóa bàn cờ sang tensor cho model CNN.
 
 Tách khỏi ``manager.py``/``train.ipynb`` để chỉ còn MỘT nguồn sự thật cho phép
-mã hóa. Định dạng phải giữ nguyên byte-for-byte vì ``models/best_model.h5`` đã
-được huấn luyện theo đúng layout này.
+mã hóa. ``encode_board`` phải giữ nguyên byte-for-byte vì ``models/best_model.h5``
+đã được huấn luyện theo đúng layout này. Model mới dùng ``encode_position``:
+thêm kênh thứ hai cho biết phe tới lượt đi, vì cùng một bàn cờ có giá trị rất
+khác nhau tùy ai được đi tiếp.
 """
 import numpy as np
+
+# Giá trị kênh "phe tới lượt" trong encode_position; cùng quy ước dấu với quân
+# (phe tối dương, phe sáng âm) và cột side/winner trong CSV.
+SIDE_TO_MOVE_VALUE = {"dark": 1.0, "light": -1.0}
 
 # Bảng chữ ký hiệu quân (không phân biệt phe): tên lớp quân -> ký tự thường.
 # Là nguồn sự thật duy nhất cho ký hiệu quân, dùng chung bởi log.map_piece_name.
@@ -36,3 +42,26 @@ def encode_board(board_str: str) -> np.ndarray:
         dtype=np.float32, count=63,
     )
     return np.flip(values.reshape(7, 9).T, axis=(0, 1)).copy()
+
+
+def side_to_move_value(side_to_move) -> float:
+    """+1 nếu phe tối tới lượt, -1 nếu phe sáng; nhận tên phe hoặc mã số 1/-1."""
+    if isinstance(side_to_move, str):
+        key = side_to_move.lower()
+        if key not in SIDE_TO_MOVE_VALUE:
+            raise ValueError(f"Phe không hợp lệ: {side_to_move!r}")
+        return SIDE_TO_MOVE_VALUE[key]
+    value = float(side_to_move)
+    if value not in (1.0, -1.0):
+        raise ValueError(f"Mã phe phải là 1 hoặc -1, nhận {side_to_move!r}")
+    return value
+
+
+def encode_position(board_str: str, side_to_move) -> np.ndarray:
+    """Chuỗi 63 ô + phe tới lượt -> tensor (9,7,2).
+
+    Kênh 0 giống hệt ``encode_board``; kênh 1 là hằng số +1 (phe tối đi) hoặc
+    -1 (phe sáng đi) trên toàn bàn."""
+    board = encode_board(board_str)
+    side = np.full_like(board, side_to_move_value(side_to_move))
+    return np.stack([board, side], axis=-1)

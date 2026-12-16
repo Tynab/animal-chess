@@ -7,7 +7,11 @@ không phụ thuộc các lớp quân con nên tránh được vòng import vớ
 import pygame
 
 from scripts import common
-from scripts.common import CellLabel, PlayerSide, Size
+from scripts.common import CellLabel, CellPosition, PlayerSide, Size
+
+# Tập ô sông để tra O(1) vị trí hiện tại của quân (Piece chỉ biết toạ độ của
+# mình, không giữ tham chiếu tới ô đang đứng).
+RIVER_POSITIONS = frozenset(CellPosition.RIVERS)
 
 
 def build_piece_args(key: str, side: str, is_copy: bool) -> dict:
@@ -99,6 +103,17 @@ class Piece:
         # atk đã tính cả hiệu ứng bẫy (0 khi đứng trên bẫy đối phương) nên so
         # sánh trực tiếp là đủ, không cần biết piece đang ở bẫy hay không.
         return piece is None or self.atk >= piece.atk
+
+    def attacks_across_shore(self, cell) -> bool:
+        """True nếu đây là nước ĂN QUÂN vượt ranh giới sông - đất liền.
+
+        Luật Đấu Thú Kỳ: quân đang bơi dưới sông không ăn được quân trên bờ và
+        ngược lại (Chuột dưới sông không ăn được Voi hay Chuột trên bờ). Chỉ
+        quân bơi được (Chuột, Chó) mới có thể gặp tình huống này; đi vào ô
+        trống thì không bị hạn chế.
+        """
+
+        return cell.piece is not None and (self.position in RIVER_POSITIONS) != cell.is_river
 
     def is_valid_cell(self, cell) -> bool:
         """Kiểm tra luật chung: không vào sông/hang nhà và không đè quân cùng phe."""

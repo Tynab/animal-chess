@@ -246,7 +246,7 @@ PIECES = {
         "atk": 1,
         "detail": (
             "Hiệu ứng:\n- Chuột có thể đi vào sông.\n- Chuột có cấp thấp nhất "
-            "nhưng có thể hạ Voi khi tấn công từ đất liền."
+            "nhưng có thể hạ Voi khi tấn công từ đất liền.\n- Không ăn quân qua bờ sông."
         ),
     },
     "cat": {
@@ -260,7 +260,8 @@ PIECES = {
         "dark_name": "Saluki", "light_name": "Pitbull",
         "atk": 3,
         "detail": (
-            "Mô tả: Chó có thể hạ Mèo và Chuột.\nHiệu ứng: Chó có thể đi vào sông."
+            "Mô tả: Chó có thể hạ Mèo và Chuột.\nHiệu ứng: Chó có thể đi vào sông "
+            "nhưng không ăn quân qua bờ sông."
         ),
     },
     "wolf": {

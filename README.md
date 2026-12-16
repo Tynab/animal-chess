@@ -13,11 +13,12 @@ Animal Chess là trò chơi chiến thuật hai người dựa trên Đấu Thú
 ## Tính năng kỹ thuật
 
 - Bàn cờ 7×9 với sông, bẫy, hang và tám loại quân cho mỗi phe.
+- Luật kết thúc: vào hang địch, ăn hết quân địch, hoặc đối phương hết nước đi ở lượt của họ; ván **hòa** sau 100 ply liên tiếp không có quân bị bắt. Chuột/Chó không ăn quân qua bờ sông.
 - Ba chế độ: người-người (PvP), người-máy (PvC) và máy-máy (CvC).
 - Bot hỗ trợ minimax, alpha-beta pruning, BFS và A*.
 - Model CNN dự đoán điểm thế cờ; mọi nước hợp lệ được suy luận theo một batch.
 - Tự chuyển sang minimax nếu model H5 thiếu hoặc không nạp được (cảnh báo đúng một lần).
-- Ghi dữ liệu từng ván vào CSV trong `data/` để tái huấn luyện.
+- Ghi dữ liệu từng ván vào `data/games/games_*.csv` để tái huấn luyện (tắt bằng `ANIMAL_CHESS_LOG=0`).
 - Notebook xử lý CSV theo chunk, tránh nạp toàn bộ tập dữ liệu nhiều GB vào RAM.
 
 ## Công nghệ
@@ -88,7 +89,7 @@ Chế độ mặc định là PvC. Có thể đổi `DEFAULT_GAME_MODE` trong `m
 
 ## Cách máy chọn nước đi
 
-Từ Rung 1, máy chọn nước bằng **engine tìm kiếm alpha-beta sâu** ([scripts/search.py](scripts/search.py) `SearchEngine`) qua `GameManager.autoplay`: iterative deepening + transposition table (Zobrist) + sắp xếp nước (MVV-LVA/killer/history) + quiescence; đánh giá lá = `Bot.evaluate_position` + gradient tiến-về-hang. Ngân sách `SEARCH_TIME_S` (mặc định 1.0s/nước); self-play dùng `SELFPLAY_MAX_DEPTH`. Đo sức mạnh: `py tools\strength.py` (engine vs bot CNN cũ; đạt khi score ≥ 0.80).
+Từ Rung 1, máy chọn nước bằng **engine tìm kiếm alpha-beta sâu** ([scripts/search.py](scripts/search.py) `SearchEngine`) qua `GameManager.update_autoplay` (chạy ở luồng nền nên cửa sổ không bị đứng): iterative deepening + transposition table (Zobrist) + sắp xếp nước (MVV-LVA/killer/history) + quiescence; đánh giá lá = `Bot.evaluate_position` + gradient tiến-về-hang; thế đã kết thúc được chấm điểm tuyệt đối (thắng sớm hơn điểm cao hơn, hòa = 0). Ngân sách `SEARCH_TIME_S` (mặc định 1.0s/nước); self-play dùng `SELFPLAY_MAX_DEPTH`. Đo sức mạnh: `py tools\strength.py` (engine vs bot CNN cũ; đạt khi score ≥ 0.80).
 
 Hai bộ chọn nước cũ **vẫn giữ** (cho arena/so sánh, không còn là mặc định):
 
@@ -109,7 +110,7 @@ py -m jupyter nbconvert --to notebook --execute --inplace merge.ipynb
 Remove-Item Env:RUN_DATA_PIPELINE
 ```
 
-Notebook đọc `data/dark_*.csv`, tạo mẫu phe sáng bằng phép xoay 180° + đảo dấu và xuất:
+Notebook đọc `data/dark_*.csv` (thêm `data/games/games_*.csv` nếu đặt `INCLUDE_GAME_LOGS=1`), tạo mẫu phe sáng bằng phép xoay 180° + đảo dấu và xuất:
 
 - `data/dark.csv`
 - `data/light.csv`
@@ -144,7 +145,7 @@ Remove-Item Env:RUN_MODEL_TRAINING; Remove-Item Env:MAX_TRAIN_ROWS
 py tools\arena.py               # env: ARENA_GAMES=400
 ```
 
-`train.ipynb` đọc `data/selfplay_*.csv`, gán nhãn `z` qua `tools/outcome.py` (group theo `id`, kết quả ván broadcast cho mọi vị trí), mã hóa bàn bằng `scripts.encoding.encode_board` thành tensor `(9, 7, 1)`. Kiến trúc: hai khối Conv2D–BatchNorm–LeakyReLU–MaxPool, Dense 2048 (L2/Dropout) và **đầu ra `tanh`** (khớp `z`). KFold 5 fold; fold có validation loss thấp nhất lưu vào `models/best_model_outcome.h5`. `tools/arena.py` cho model mới đấu model cũ 400 ván (đổi màu, random khai cuộc) và chỉ **khuyến nghị** promote khi score ≥ 0.55 và nhị thức một phía p<0.05 — việc thay `best_model.h5` là bước thủ công. `models/best_model.h5` hiện dùng là model heuristic huấn luyện trước đó, giữ nguyên tới khi arena chứng minh model mới mạnh hơn. Biến điều chỉnh: `MAX_TRAIN_ROWS`, `GPU_LIMIT_MB` (10240); seed `RANDOM_STATE=42`.
+`train.ipynb` đọc `data/selfplay_*.csv`, gán nhãn `z` qua `tools/outcome.py` (group theo `id`, kết quả ván broadcast cho mọi vị trí), mã hóa bàn cùng phe tới lượt bằng `scripts.encoding.encode_position` thành tensor `(9, 7, 2)` (`ModelEvaluator` vẫn nạp được model 1 kênh cũ). Kiến trúc: hai khối Conv2D–BatchNorm–LeakyReLU–MaxPool, Dense 2048 (L2/Dropout) và **đầu ra `tanh`** (khớp `z`). `GroupKFold` 5 fold theo ván (mọi vị trí của một ván nằm cùng một fold, tránh rò rỉ giữa train và validation); fold có validation loss thấp nhất lưu vào `models/best_model_outcome.h5`. `tools/arena.py` (dừng với lỗi nếu một trong hai model không nạp được) cho model mới đấu model cũ 400 ván (đổi màu, random khai cuộc) và chỉ **khuyến nghị** promote khi score ≥ 0.55 và nhị thức một phía p<0.05 — việc thay `best_model.h5` là bước thủ công. `models/best_model.h5` hiện dùng là model heuristic huấn luyện trước đó, giữ nguyên tới khi arena chứng minh model mới mạnh hơn. Biến điều chỉnh: `MAX_TRAIN_ROWS`, `GPU_LIMIT_MB` (10240); seed `RANDOM_STATE=42`.
 
 ## Schema dữ liệu
 
@@ -170,19 +171,20 @@ py tools\arena.py               # env: ARENA_GAMES=400
 | `scripts/piece.py` | Luật bốn hướng, bắt quân, hang nhà, `RiverJumper` nhảy sông và helper dựng quân từ bảng. |
 | `scripts/board.py` | Dựng bàn, sinh nước hợp lệ, thắng/thua và make/undo đối xứng. |
 | `scripts/bot.py` | Đánh giá vật chất, minimax/alpha-beta (chung `_search`), BFS và A*. |
-| `scripts/log.py` | Mã hóa bàn/nước đi và ghi nhiều ván vào một CSV phiên. |
+| `scripts/log.py` | Mã hóa bàn/nước đi và ghi nhiều ván vào một CSV phiên trong `data/games/`. |
 | `scripts/manager.py` | `GameManager` điều phối lượt/click và `ModelEvaluator` nạp model + suy luận batch + fallback. |
 | `scripts/rendering.py` | Nạp tài nguyên lười và vẽ màn hình/bàn/thẻ quân. |
 | `scripts/pieces/*.py` | Tám quân: chỉ khai báo `KEY` metadata + luật đặc biệt (Chuột↔Voi, Chó/Chuột đi sông, Hổ/Sư nhảy sông). |
 | `tools/smoke_test.py` | Golden/smoke test headless chốt các bất biến format/luật/bot. |
 | `merge.ipynb` | Hợp nhất/tăng cường theo chunk, giữ dữ liệu gốc. |
 | `split.ipynb` | Chia file qua file tạm, tùy chọn dọn dữ liệu dẫn xuất. |
-| `train.ipynb` | Mã hóa (dùng `scripts.encoding`), KFold độc lập và lưu model tốt nhất. |
+| `train.ipynb` | Mã hóa (dùng `scripts.encoding`), GroupKFold theo ván và lưu model tốt nhất. |
 
 ## Kiểm tra chất lượng
 
 ```powershell
 py tools\smoke_test.py
+py tools\test_rules.py
 py -m compileall -q main.py scripts
 py -m ruff check main.py scripts
 py -m jupyter nbconvert --to notebook --execute --inplace merge.ipynb split.ipynb train.ipynb

@@ -1,8 +1,9 @@
 """Thu thập và tuần tự hóa dữ liệu ván đấu sang CSV.
 
 Mỗi lượt được giữ trong danh sách dict và chỉ dựng DataFrame khi cần ghi, tránh
-``pandas.concat`` sau từng nước. Một file phiên trong ``data/`` nhận nhiều ván,
-giúp chế độ máy-máy không tạo hàng nghìn file nhỏ.
+``pandas.concat`` sau từng nước. Một file phiên
+``data/games/games_<thời gian>.csv`` nhận nhiều ván, giúp chế độ máy-máy không
+tạo hàng nghìn file nhỏ.
 
 Phần lớn nội dung file là các bộ chuyển đổi enum (``*_to_enum``/``enum_to_*``)
 dùng để nén trạng thái ván cờ (bàn cờ, phe, nước đi, ô) thành số/chuỗi ngắn gọn
@@ -11,6 +12,7 @@ cho CSV, và giải mã ngược khi cần đọc lại. Các bộ chuyển đ�
 hóa toàn bàn cờ.
 """
 
+import os
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -19,6 +21,19 @@ import pandas as pd
 
 from scripts.bot import Bot
 from scripts.common import DATA_DIR, PlayerSide
+
+# Log ván chơi thật (người/máy qua giao diện) nằm riêng trong data/games/ với
+# tiền tố games_, tách khỏi bộ dữ liệu gốc data/dark_*.csv mà merge.ipynb đọc.
+GAME_LOG_DIR = DATA_DIR / "games"
+GAME_LOG_PREFIX = "games"
+# Đặt ANIMAL_CHESS_LOG=0 để tắt hẳn việc ghi log (không tạo thư mục/file nào).
+LOG_ENV_VAR = "ANIMAL_CHESS_LOG"
+
+
+def logging_enabled_by_env() -> bool:
+    """Mặc định bật; chỉ tắt khi biến môi trường ANIMAL_CHESS_LOG là 0/false/no/off."""
+
+    return os.getenv(LOG_ENV_VAR, "1").strip().lower() not in {"0", "false", "no", "off"}
 from scripts.encoding import PIECE_SYMBOLS
 
 
@@ -52,15 +67,20 @@ class Log:
         "winner",
     )
 
-    def __init__(self, output_dir: str | Path = DATA_DIR) -> None:
-        """Tạo thư mục xuất (nếu chưa có) và mở một file CSV mới cho phiên này."""
+    def __init__(
+        self, output_dir: str | Path = GAME_LOG_DIR, enabled: bool | None = None
+    ) -> None:
+        """Chuẩn bị file CSV cho phiên này; thư mục chỉ được tạo khi thực sự ghi.
+
+        ``enabled=None`` đọc biến môi trường ANIMAL_CHESS_LOG (mặc định bật).
+        """
 
         self.output_dir = Path(output_dir)
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-        # Tên file gắn timestamp để mỗi lần chạy chương trình có file riêng,
-        # nhưng nhiều ván trong cùng một lần chạy sẽ được nối vào chung file.
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.output_file = self.output_dir / f"dark_{timestamp}.csv"
+        self.enabled = logging_enabled_by_env() if enabled is None else enabled
+        # Tên file gắn timestamp (giờ địa phương kèm múi giờ) để mỗi lần chạy
+        # có file riêng, nhưng nhiều ván trong cùng lần chạy nối chung một file.
+        timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
+        self.output_file = self.output_dir / f"{GAME_LOG_PREFIX}_{timestamp}.csv"
         self.new_df()
 
     # ==================== Vòng đời ghi dữ liệu theo ván ====================
@@ -80,6 +100,8 @@ class Log:
     def insert_chess_record(self, board, move: tuple) -> None:
         """Ghi trạng thái sau nước đi cùng điểm đánh giá từ phía phe tối."""
 
+        if not self.enabled:
+            return
         # Ô đích của nước đi quyết định quân/địa hình cần mã hóa cho bản ghi.
         cell = board.get_cell(move[1])
         piece = cell.piece
@@ -104,8 +126,11 @@ class Log:
     def save(self) -> Path | None:
         """Nối ván hiện tại vào file phiên và trả về đường dẫn đã ghi."""
 
-        if not self.records:
+        if not self.enabled or not self.records:
             return None
+        # Tạo thư mục lúc ghi thay vì lúc khởi tạo: mở game/import module
+        # không để lại thư mục rỗng khi chưa có ván nào kết thúc.
+        self.output_dir.mkdir(parents=True, exist_ok=True)
         frame = self.df
         frame.to_csv(
             self.output_file,

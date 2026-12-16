@@ -24,4 +24,6 @@ class Dog(Piece):
             and not CellLabel.is_player_den(cell.label, self.side)
             and not cell.is_occupied_own(self.side)
             and (cell.piece is None or self.can_defeat(cell.piece))
+            # Không ăn quân qua bờ sông (từ sông lên bờ hoặc từ bờ xuống sông).
+            and not self.attacks_across_shore(cell)
         )
