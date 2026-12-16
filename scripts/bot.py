@@ -26,10 +26,13 @@ class Bot:
             score += 900
         if board.is_opponent_den_invaded(PlayerSide.opponent_of(current_side)):
             score -= 900
-        # Cộng dồn giá trị vật chất: mỗi quân của current_side cộng điểm
-        # theo cấp tấn công (atk * 10), quân đối phương trừ điểm tương ứng.
+        # Cộng dồn giá trị vật chất theo cấp GỐC (base_atk * 10): quân đứng
+        # trên bẫy địch chỉ tạm mất sức (atk = 0) chứ không mất giá trị; dùng
+        # atk hiện tại sẽ khiến engine coi việc tiến vào bẫy cạnh hang địch
+        # như mất trắng quân. Rủi ro bị ăn khi đứng bẫy do tìm kiếm (quiescence)
+        # tự thấy, không cần trừ thẳng vào vật chất.
         for piece in board.pieces:
-            value = piece.atk * 10
+            value = piece.base_atk * 10
             score += value if piece.side == current_side else -value
         return score
 

@@ -5,7 +5,7 @@ Chính sách sinh: các ply sau khai cuộc dùng engine tìm kiếm sâu
 (SearchEngine.best_move ở max_depth thấp) + ngẫu nhiên hoá khai cuộc
 (OPENING_RANDOM_PLIES ply đầu) để đa dạng ván. Ván vượt MAX_PLIES bị cắt và
 tính hòa (dòng cuối winner=0). Ghi qua Log rồi đổi tên file thành
-selfplay_<timestamp>.csv để tách khỏi log 'dark_*' cũ."""
+selfplay_<timestamp>.csv để tách khỏi log ván chơi 'games_*'."""
 import os
 import random
 import sys
@@ -56,7 +56,7 @@ def generate(
 ) -> Path:
     """Sinh `games` ván, trả về đường dẫn CSV selfplay_<timestamp>.csv."""
     gm = GameManager(GameMode.CvC)
-    gm.log = Log(output_dir=out_dir)
+    gm.log = Log(output_dir=out_dir, enabled=True)    # luôn ghi, bất kể ANIMAL_CHESS_LOG
     engine = SearchEngine(time_budget_s=None, max_depth=max_depth)
     for i in range(games):
         _play_one_game(gm, max_plies, opening_random_plies, engine)

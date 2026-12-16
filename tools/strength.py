@@ -50,7 +50,8 @@ def _play_game(engine, evaluator, engine_side, max_plies, opening_random_plies):
 
 
 def play_strength(search_time, max_depth, games, max_plies, opening_random_plies, model_path):
-    evaluator = ModelEvaluator(model_path)
+    evaluator = ModelEvaluator(model_path, strict=True)
+    evaluator.require()                      # dừng ngay nếu model không nạp được
     engine = SearchEngine(time_budget_s=search_time, max_depth=max_depth)
     ew = bw = draws = 0
     for i in range(games):
@@ -79,8 +80,12 @@ def main() -> int:
     seed = os.getenv("STRENGTH_SEED")
     if seed is not None:
         random.seed(int(seed))
-    res = play_strength(search_time, max_depth, games, max_plies, opening,
-                        os.getenv("BASELINE_MODEL", str(BEST_MODEL_PATH)))
+    try:
+        res = play_strength(search_time, max_depth, games, max_plies, opening,
+                            os.getenv("BASELINE_MODEL", str(BEST_MODEL_PATH)))
+    except RuntimeError as error:
+        print(f"STRENGTH_ERROR {error}")
+        return 2
     print(f"engine_wins={res['engine_wins']} baseline_wins={res['baseline_wins']} draws={res['draws']}")
     print(f"score={res['score']:.4f} p={res['p_value']:.4g} pass={res['pass']}")
     print("STRENGTH_PROMOTE" if res["pass"] else "STRENGTH_NO")

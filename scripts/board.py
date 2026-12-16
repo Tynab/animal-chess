@@ -25,6 +25,11 @@ class Board:
     # kê ở đây không ảnh hưởng luật, chỉ cần đủ tám loại cho mỗi phe.
     PIECE_TYPES = (Rat, Cat, Dog, Wolf, Leopard, Tiger, Lion, Elephant)
 
+    # Luật hòa: sau ngần này ply liên tiếp không có quân nào bị bắt thì ván
+    # kết thúc hòa (tương tự luật 50 nước của cờ vua: 100 ply = 50 nước mỗi
+    # bên). Số quân bắt được là hữu hạn nên mọi ván đều phải kết thúc.
+    DRAW_PLIES_WITHOUT_CAPTURE = 100
+
     def __init__(self, with_pieces: bool = True, is_copy: bool = False) -> None:
         # with_pieces=False: dựng bàn trống địa hình thuần (dùng nội bộ bởi
         # copy() rồi tự gán lại self.cells, tránh dựng quân hai lần).
@@ -43,6 +48,12 @@ class Board:
         # Mỗi nước đều có một bản ghi (quân bị bắt hoặc None) để undo luôn đối xứng.
         self.captured_pieces: list[tuple[object | None, tuple[int, int]]] = []
         self.forbidden_move = None
+        # Phe đi nước đầu tiên của bàn này (luật: phe sáng luôn đi trước).
+        # Test dựng thế cờ tùy ý có thể đổi để cho phe tối đi trước.
+        self.starting_side = PlayerSide.LIGHT
+        # Ngăn xếp đồng hồ hòa: phần tử cuối = số ply liên tiếp không bắt quân
+        # tính tới hiện tại. make_move push, undo_move pop nên luôn đối xứng.
+        self._quiet_plies = [0]
         self.update_pieces()
 
     def _set_up_terrain(self, load_images: bool) -> None:
@@ -94,6 +105,8 @@ class Board:
             for piece, position in self.captured_pieces
         ]
         copied.forbidden_move = self.forbidden_move
+        copied.starting_side = self.starting_side
+        copied._quiet_plies = self._quiet_plies.copy()
         copied.update_pieces()
         return copied
 
@@ -162,6 +175,7 @@ class Board:
         self.captured_pieces.append((captured, move[1]))
         target_cell.add_piece(source_cell.remove_piece())
         self.move_history.append(move)
+        self._quiet_plies.append(0 if captured else self._quiet_plies[-1] + 1)
         self.forbidden_move = self.get_forbidden()
         self.update_pieces()
 
@@ -191,6 +205,7 @@ class Board:
             target_cell.add_piece(captured)
 
         self.move_history.pop()
+        self._quiet_plies.pop()
         self.forbidden_move = self.get_forbidden()
         self.update_pieces()
 
@@ -230,19 +245,47 @@ class Board:
 
         return self.get_cell(self.forbidden_move[1]) if self.forbidden_move else None
 
+    @property
+    def side_to_move(self) -> str:
+        """Phe tới lượt đi trên bàn này.
+
+        Suy ra từ nước cuối cùng (đối thủ của quân vừa đi) thay vì đếm chẵn lẻ,
+        nên vẫn đúng cho bản sao giữa ván và cho thế cờ dựng tay trong test.
+        """
+
+        if not self.move_history:
+            return self.starting_side
+        last_piece = self.get_cell(self.move_history[-1][1]).piece
+        if last_piece is None:
+            # Không xảy ra với make_move/undo_move chuẩn; dự phòng theo chẵn lẻ.
+            moved_first = len(self.move_history) % 2 == 1
+            return PlayerSide.opponent_of(self.starting_side) if moved_first else self.starting_side
+        return PlayerSide.opponent_of(last_piece.side)
+
+    @property
+    def plies_without_capture(self) -> int:
+        """Số ply liên tiếp gần nhất không có quân nào bị bắt."""
+
+        return self._quiet_plies[-1]
+
+    def has_any_move(self, side: str) -> bool:
+        """True nếu phe `side` còn ít nhất một nước hợp lệ (dừng sớm, rẻ hơn get_valid_moves)."""
+
+        # available_cells đã tự loại ô đích của nước cấm lặp (forbidden_move).
+        return any(piece.available_cells(self) for piece in self.pieces_of[side])
+
     def _side_has_won(self, side: str) -> bool:
-        """Ba điều kiện thắng độc lập, chỉ cần một điều kiện đúng là đủ:
+        """Ba điều kiện thắng, chỉ cần một điều kiện đúng là đủ:
         (1) `side` đã đưa quân vào hang đối phương, (2) đối phương hết sạch
-        quân, hoặc (3) đối phương không còn nước đi hợp lệ nào (bị chiếu bí/
-        kẹt hoàn toàn) ở chính lượt của họ.
+        quân, hoặc (3) tới lượt đối phương mà đối phương không còn nước đi hợp
+        lệ nào. Điều kiện (3) chỉ xét khi đúng là lượt của đối phương: phe
+        không có nước đi trong lượt của người khác chưa thua.
         """
 
         opponent = PlayerSide.opponent_of(side)
-        return (
-            self.is_opponent_den_invaded(side)
-            or self.is_opponent_pieceless(opponent)
-            or not self.get_valid_moves(opponent)
-        )
+        if self.is_opponent_den_invaded(side) or self.is_opponent_pieceless(opponent):
+            return True
+        return self.side_to_move == opponent and not self.has_any_move(opponent)
 
     @property
     def is_dark_win(self) -> bool:
@@ -257,14 +300,26 @@ class Board:
         return self._side_has_won(PlayerSide.LIGHT)
 
     @property
-    def is_game_over(self) -> bool:
-        """True nếu ván đấu đã kết thúc (có phe thắng, bất kể phe nào)."""
+    def is_draw(self) -> bool:
+        """True nếu ván hòa: chưa phe nào thắng và đã quá lâu không có quân bị bắt."""
 
-        return self.is_dark_win or self.is_light_win
+        return (
+            self.plies_without_capture >= self.DRAW_PLIES_WITHOUT_CAPTURE
+            and self.winner is None
+        )
+
+    @property
+    def is_game_over(self) -> bool:
+        """True nếu ván đấu đã kết thúc: có phe thắng hoặc hòa."""
+
+        return (
+            self.winner is not None
+            or self.plies_without_capture >= self.DRAW_PLIES_WITHOUT_CAPTURE
+        )
 
     @property
     def winner(self):
-        """Phe thắng cuộc (PlayerSide.DARK/LIGHT), hoặc None nếu chưa/không phân thắng bại."""
+        """Phe thắng cuộc (PlayerSide.DARK/LIGHT), hoặc None nếu chưa kết thúc hoặc hòa."""
 
         if self.is_dark_win:
             return PlayerSide.DARK

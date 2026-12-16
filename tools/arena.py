@@ -43,7 +43,7 @@ def _winner_of(new_eval, old_eval, new_side, max_plies, opening_random_plies):
         else:
             ev = new_eval if side == new_side else old_eval
             move = ev.best_move(board, side)
-            if move is None:
+            if move is None:                         # hết nước: Board.winner đã tính thua
                 break
         board.make_move(move)
         if board.is_game_over:
@@ -57,8 +57,12 @@ def _winner_of(new_eval, old_eval, new_side, max_plies, opening_random_plies):
 
 def play_match(new_path, old_path, games, max_plies, opening_random_plies) -> dict:
     """Đấu `games` ván, đổi màu một nửa; trả thống kê + khuyến nghị promote."""
-    new_eval = ModelEvaluator(new_path)
-    old_eval = ModelEvaluator(old_path)
+    # strict + require(): model không nạp được thì dừng ngay với lỗi rõ ràng,
+    # thay vì best_move trả None khiến mọi ván bị tính hòa và kết luận sai.
+    new_eval = ModelEvaluator(new_path, strict=True)
+    old_eval = ModelEvaluator(old_path, strict=True)
+    new_eval.require()
+    old_eval.require()
     new_wins = old_wins = draws = 0
     for i in range(games):
         new_side = PlayerSide.DARK if i % 2 == 0 else PlayerSide.LIGHT
@@ -88,7 +92,11 @@ def main() -> int:
         random.seed(int(seed))
     new_path = os.getenv("NEW_MODEL", str(MODEL_DIR / "best_model_outcome.h5"))
     old_path = os.getenv("OLD_MODEL", str(BEST_MODEL_PATH))
-    res = play_match(new_path, old_path, games, max_plies, opening)
+    try:
+        res = play_match(new_path, old_path, games, max_plies, opening)
+    except RuntimeError as error:
+        print(f"ARENA_ERROR {error}")
+        return 2
     print(f"new_wins={res['new_wins']} old_wins={res['old_wins']} draws={res['draws']}")
     print(f"score={res['score']:.4f} p={res['p_value']:.4g} promote={res['promote']}")
     print("ARENA_PROMOTE" if res["promote"] else "ARENA_NO_PROMOTE")

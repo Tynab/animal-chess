@@ -85,6 +85,7 @@ data/light.csv
 data/animal_chess.csv
 data/chunks/
 data/selfplay_*.csv
+data/games/
 models/fold_*.keras
 
 # IPython
